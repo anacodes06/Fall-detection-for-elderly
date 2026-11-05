@@ -3,4 +3,3 @@ numpy
 pandas
 openpyxl
 einops
-matplotlib   # only for sisfall_adapter.py --plot

@@ -1,27 +1,33 @@
-"""Step 1 - build windowed KFall data.
+"""Step 1 - build windowed KFall data (young adults + optional elderly set).
 
-Expected (original KFall layout):
-  <kfall_root>/sensor_data/SA06/SA06T20R01.csv ...   (TimeStamp(s), FrameCounter, 3 acc, 3 gyro, 3 euler)
-  <kfall_root>/label_data/SA06_label.xlsx            (Task Code (Task ID), Description, Trial ID,
-                                                      Fall_onset_frame, Fall_impact_frame)
-Tasks T20-T34 are the 15 fall types; every other task is an ADL.
+Layouts handled (CSVs are searched recursively under --kfall_root):
+  young : .../SA06/SA06T20R01.csv   (or ..._lpms1.csv)   + labels  .../SA06_label.xlsx
+          (Task Code (Task ID), Description, Trial ID, Fall_onset_frame, Fall_impact_frame)
+  elder : .../SE11/S11T01R01_lpms1.csv                   (no labels, ADL only -> used as ADL trials)
+Each CSV: TimeStamp(s), FrameCounter, 3x acc (g), 3x gyro (deg/s), 3x Euler (deg).
+Tasks T20-T34 are the 15 fall types (young only); every other task is an ADL.
+Subject ids: young SAnn -> nn, elderly SEnn -> 100+nn (the two groups reuse the same numbers).
+
+--channels 9 : acc + gyro + Euler (paper)     --channels 6 : acc + gyro only (no Euler / no magnetometer fusion)
+Default reproduces the paper's young-adult data; add --include_elder to add the elderly ADL recordings
+(they only add ADL windows, useful for judging false alarms - paper test counts are young-only).
 
 Output: one .npz with TRAIN windows and TEST windows for all subjects (the 5-group split is done later,
 per fold, in the training scripts, so no subject ever appears in two roles).
 """
-import argparse, re, glob, os
+import argparse, re, glob, os, collections
 import numpy as np, pandas as pd
 
 WIN, STRIDE, MIN_OVER = 50, 10, 5          # 50 frames (0.5 s), stride 10 frames, >5 frames past onset
 FALL_TASKS = range(20, 35)
-NAME = re.compile(r'SA(\d+)T(\d+)R(\d+)', re.I)
+NAME = re.compile(r'^S([AE]?)(\d+)T(\d+)R(\d+)', re.I)   # SA06T20R01.csv | S11T01R01_lpms1.csv
 
 
 def load_labels(label_dir):
     """-> {(subject, task, trial): (onset_frame, impact_frame)}"""
     lab = {}
     for f in sorted(glob.glob(os.path.join(label_dir, '*.xlsx'))):
-        subj = int(re.search(r'SA(\d+)', os.path.basename(f), re.I).group(1))
+        subj = int(re.search(r'S[AE]?(\d+)', os.path.basename(f), re.I).group(1))
         df = pd.read_excel(f, engine='openpyxl')
         df.columns = [str(c).strip() for c in df.columns]
         cols = {c.lower(): c for c in df.columns}
@@ -112,26 +118,63 @@ def report(out):
         print(f'{pre}: {len(y)} windows x {out[pre + "_X"].shape[1:]} | ADL {int((y==0).sum())} | pre-impact {int((y==1).sum())}')
 
 
+def read_trial(path, channels):
+    """-> frame_counter, (T, channels) float32 [acc g, gyro deg/s, (euler deg)], column names."""
+    df = pd.read_csv(path)
+    fc = df['FrameCounter'].to_numpy() if 'FrameCounter' in df.columns else np.arange(len(df))
+    drop = [c for c in ('TimeStamp(s)', 'FrameCounter') if c in df.columns]
+    if not drop and df.shape[1] == 11:                       # unnamed/renamed header: first two are time + frame
+        drop = list(df.columns[:2])
+    sens = df.drop(columns=drop)
+    if sens.shape[1] != 9:
+        raise ValueError(f'{path}: expected 9 sensor columns (acc, gyro, euler), got {list(sens.columns)}')
+    return fc, sens.to_numpy(np.float32)[:, :channels], list(sens.columns)
+
+
 def kfall_trials(a):
-    labels = load_labels(os.path.join(a.kfall_root, 'label_data'))
-    n_fall = n_skip = 0
-    for f in sorted(glob.glob(os.path.join(a.kfall_root, 'sensor_data', '*', '*.csv'))):
+    labels = {}
+    label_files = glob.glob(os.path.join(a.kfall_root, '**', '*_label.xlsx'), recursive=True)
+    for d_ in sorted({os.path.dirname(f) for f in label_files}):
+        labels.update(load_labels(d_))
+    print(f'label files: {len(label_files)} | labelled fall trials: {len(labels)}')
+
+    # collect csvs, one file per (group, subject, task, trial) - prefer the --sensor tag if several exist
+    chosen, dup = {}, 0
+    for f in sorted(glob.glob(os.path.join(a.kfall_root, '**', '*.csv'), recursive=True)):
         m = NAME.search(os.path.basename(f))
         if not m:
             continue
-        subj, task, trial = map(int, m.groups())
-        df = pd.read_csv(f)
-        fc = df['FrameCounter'].to_numpy()
-        x = df.drop(columns=['TimeStamp(s)', 'FrameCounter']).to_numpy(np.float32)   # (T, 9)
-        assert x.shape[1] == 9, f'{f}: expected 9 sensor columns, got {x.shape[1]}'
+        grp, subj, task, trial = m.group(1).upper(), *map(int, m.groups()[1:])
+        elder = grp == 'E' or os.path.basename(os.path.dirname(f)).upper().startswith('SE')
+        key = (elder, subj, task, trial)
+        if key in chosen:
+            dup += 1
+            if a.sensor and a.sensor in os.path.basename(f):
+                chosen[key] = f
+        else:
+            chosen[key] = f
+    n = collections.Counter(); first = True
+    for (elder, subj, task, trial), f in sorted(chosen.items()):
+        if elder and not a.include_elder:
+            continue
+        fc, x, cols = read_trial(f, a.channels)
+        if first:
+            print(f'first file {os.path.basename(f)}: {len(x)} rows, columns -> {cols}'); first = False
+        sid = subj + (100 if elder else 0)
+        if elder:
+            if task in FALL_TASKS:                          # no labels exist for elderly -> cannot use
+                n['elder_fall_task_skipped'] += 1; continue
+            n['elder_adl'] += 1
+            yield dict(x=x, subj=sid, fall=False, onset=-1, impact=-1); continue
         if task not in FALL_TASKS:
-            yield dict(x=x, subj=subj, fall=False, onset=-1, impact=-1); continue
+            n['young_adl'] += 1
+            yield dict(x=x, subj=sid, fall=False, onset=-1, impact=-1); continue
         if (subj, task, trial) not in labels:
-            n_skip += 1; continue
+            n['young_fall_no_label'] += 1; continue
         on, im = (frame_to_row(fc, v, a.label_by_row) for v in labels[(subj, task, trial)])
-        n_fall += 1
-        yield dict(x=x, subj=subj, fall=True, onset=on, impact=im)
-    print(f'fall trials used: {n_fall} (skipped, no label: {n_skip})')
+        n['young_fall'] += 1
+        yield dict(x=x, subj=sid, fall=True, onset=on, impact=im)
+    print(dict(n), f'| duplicate sensor files seen: {dup}')
 
 
 def main(a):
@@ -145,6 +188,9 @@ if __name__ == '__main__':
     p.add_argument('--kfall_root', required=True)
     p.add_argument('--out', default='kfall_windows.npz')
     p.add_argument('--seed', type=int, default=0)
+    p.add_argument('--channels', type=int, choices=(6, 9), default=9, help='9 = acc+gyro+Euler, 6 = acc+gyro')
+    p.add_argument('--include_elder', action='store_true', help='also use the elderly ADL recordings (SE folders)')
+    p.add_argument('--sensor', default='lpms1', help='preferred sensor tag when a trial has several files')
     p.add_argument('--label_by_row', action='store_true',
                    help='treat label frames as raw row indices instead of FrameCounter values')
     main(p.parse_args())

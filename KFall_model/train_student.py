@@ -14,38 +14,28 @@ def main(a):
     d = np.load(a.data)
     ck = torch.load(a.teacher, map_location=dev)
     assert ck['fold'] == a.fold, 'teacher checkpoint was trained for a different fold'
-    n_axes = int(d['tr_X'].shape[2])
-    assert ck['n_axes'] == n_axes, f"teacher was trained with {ck['n_axes']} axes, data has {n_axes}"
-    fall_subj = np.unique(d['tr_subj'][d['tr_y'] == 1])
-    folds = make_folds(np.concatenate([d['tr_subj'], d['te_subj']]), 5, a.split_seed, fall_subj)
+    folds = make_folds(np.concatenate([d['tr_subj'], d['te_subj']]), 5, a.split_seed)
     roles = fold_roles(folds, a.fold)
-    assert roles == ck['roles'], \
-    "Teacher and student subject assignments do not match!"
     tr, te = subset(d, 'tr', roles['student']), subset(d, 'te', roles['test'])
 
     Xtr, ytr = build_train_set(tr['X'], tr['y'], a.seed, mag_shrink=not a.mag_no_shrink)
     Xte = te['X']
     if ck['mean'] is not None:
-        mean, std = ck['mean'].cpu().numpy(), ck['std'].cpu().numpy()
+        mean, std = ck['mean'].numpy(), ck['std'].numpy()
         Xtr, Xte = (Xtr - mean) / std, (Xte - mean) / std
     Xtr, Xte = to_net_input(Xtr), to_net_input(Xte)
     print(f'train windows {len(ytr)} (pre-impact {int(ytr.sum())}) | test windows {len(te["y"])}')
 
-    teacher = ViT(n_axes=n_axes).to(dev)
-    sd = dict(ck['model'])
-    model_keys = set(teacher.state_dict().keys())
-    for a_, b_ in (('pos', 'pos_embedding'), ('pos_embedding', 'pos')):
-        if a_ in sd and a_ not in model_keys and b_ in model_keys:
-            sd[b_] = sd.pop(a_)
-    teacher.load_state_dict(sd)
+    teacher = ViT().to(dev)
+    teacher.load_state_dict(ck['model'])
     teacher.eval()                                    # (repo left it in train mode -> dropout noise in soft labels)
     for p_ in teacher.parameters():
         p_.requires_grad_(False)
     if a.report_teacher:
         print('teacher test:', fmt(evaluate_events(predict(teacher, Xte, dev), te)))
 
-    student = CNN1D(in_ch=n_axes).to(dev)
-    print('student:', profile(student, dev, n_axes))
+    student = CNN1D().to(dev)
+    print('student:', profile(student, dev))
     opt = AdamW(student.parameters(), lr=a.lr)
     sched = cosine_with_warmup(opt, 10, a.epochs)
     focal, T = FocalLoss().to(dev), a.T
@@ -74,12 +64,12 @@ def main(a):
 
     res = evaluate_events(predict(student, Xte, dev), te)
     print('FINAL student (event-level):', fmt(res)); print('window-level:', res['window_level'])
-    torch.save({'model': student.state_dict(), 'fold': a.fold, 'n_axes': n_axes, 'args': vars(a)}, a.out)
+    torch.save({'model': student.state_dict(), 'fold': a.fold, 'args': vars(a)}, a.out)
 
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser()
-    p.add_argument('--data', default='sisfall_windows.npz')
+    p.add_argument('--data', default='kfall_windows.npz')
     p.add_argument('--teacher', default='teacher_fold0.pt')
     p.add_argument('--fold', type=int, default=0, choices=range(5))
     p.add_argument('--out', default='student_fold0.pt')

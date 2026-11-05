@@ -11,10 +11,7 @@ from .utils import (seed_everything, get_device, cosine_with_warmup, make_folds,
 def main(a):
     seed_everything(a.seed); dev = get_device(a.device)
     d = np.load(a.data)
-    n_axes = int(d['tr_X'].shape[2])                      # 9 for KFall, 6 for SisFall (acc+gyro)
-    fall_subj = np.unique(d['tr_subj'][d['tr_y'] == 1])
-
-    folds = make_folds(np.concatenate([d['tr_subj'], d['te_subj']]), 5, a.split_seed, fall_subj)
+    folds = make_folds(np.concatenate([d['tr_subj'], d['te_subj']]), 5, a.split_seed)
     roles = fold_roles(folds, a.fold)
     print(f'fold {a.fold}: {roles}')
     tr, te = subset(d, 'tr', roles['teacher']), subset(d, 'te', roles['test'])
@@ -33,8 +30,8 @@ def main(a):
 
     loader = DataLoader(TensorDataset(torch.from_numpy(Xtr), torch.from_numpy(ytr)),
                         batch_size=a.bs, shuffle=True, drop_last=True)
-    model = ViT(n_axes=n_axes).to(dev)
-    print('teacher:', profile(model, dev, n_axes))
+    model = ViT().to(dev)
+    print('teacher:', profile(model, dev))
     opt = AdamW(model.parameters(), lr=a.lr)
     sched = cosine_with_warmup(opt, 10, a.epochs)
     crit = FocalLoss().to(dev)
@@ -54,7 +51,7 @@ def main(a):
             msg += ' | test ' + fmt(evaluate_events(predict(model, Xte, dev), te))
         print(msg)
 
-    torch.save({'model': model.state_dict(), 'fold': a.fold, 'roles': roles, 'n_axes': n_axes, 'args': vars(a),
+    torch.save({'model': model.state_dict(), 'fold': a.fold, 'roles': roles, 'args': vars(a),
                 'mean': None if mean is None else torch.from_numpy(mean),
                 'std': None if std is None else torch.from_numpy(std)}, a.out)
     print('saved', a.out)
@@ -62,7 +59,7 @@ def main(a):
 
 if __name__ == '__main__':
     p = argparse.ArgumentParser()
-    p.add_argument('--data', default='sisfall_windows.npz')
+    p.add_argument('--data', default='kfall_windows.npz')
     p.add_argument('--fold', type=int, default=0, choices=range(5))
     p.add_argument('--out', default='teacher_fold0.pt')
     p.add_argument('--epochs', type=int, default=150)

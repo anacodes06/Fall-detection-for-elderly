@@ -65,10 +65,17 @@ def to_net_input(X):
 
 
 # ---------------------------------------------------------------- leave-one-group-out split
-def make_folds(subjects, n_groups=5, seed=0):
-    subs = np.array(sorted(set(int(s) for s in subjects)))
-    perm = np.random.default_rng(seed).permutation(subs)
-    return [sorted(g.tolist()) for g in np.array_split(perm, n_groups)]
+def make_folds(subjects, n_groups=5, seed=0, fall_subjects=()):
+    """Split subjects into n_groups. Subjects who performed falls are spread evenly across groups first
+    (SisFall: most elderly did ADLs only, so a plain random split could leave a fold with almost no falls)."""
+    subs = sorted(set(int(s) for s in subjects))
+    fs = set(int(s) for s in fall_subjects)
+    fall = [s for s in subs if s in fs]
+    other = [s for s in subs if s not in fs]
+    rng = np.random.default_rng(seed)
+    fg = np.array_split(rng.permutation(np.array(fall, dtype=np.int64)), n_groups)
+    og = np.array_split(rng.permutation(np.array(other, dtype=np.int64)), n_groups)
+    return [sorted(int(v) for v in list(f) + list(o)) for f, o in zip(fg, og)]
 
 
 def fold_roles(folds, k):
@@ -127,12 +134,12 @@ def fmt(res):
             f"Spec {res['spec']*100:.2f} | F1 {res['f1']*100:.2f} | Lead {res['lead_ms_mean']:.1f}±{res['lead_ms_std']:.1f} ms")
 
 
-def profile(model, device, mcu_mflops=11.4):
+def profile(model, device, n_axes=9, mcu_mflops=11.4):
     """Params + MACs (torch FlopCounter, includes attention matmuls) + estimated ms on the paper's STM32L476."""
     from torch.utils.flop_counter import FlopCounterMode
     n = sum(p.numel() for p in model.parameters())
     model.eval()
-    x = torch.randn(1, 1, 9, 50, device=device)
+    x = torch.randn(1, 1, n_axes, 50, device=device)
     with FlopCounterMode(display=False) as fc, torch.no_grad():
         model(x)
     macs = fc.get_total_flops() / 2
