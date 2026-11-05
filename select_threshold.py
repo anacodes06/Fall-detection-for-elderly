@@ -8,7 +8,7 @@ Example:
 import argparse
 import numpy as np, torch
 from models import ViT, CNN1D
-from utils import get_device, make_folds, fold_roles, subset, to_net_input
+from .utils_6 import get_device, make_folds, fold_roles, subset, to_net_input
 from thresholds import pick_threshold, event_metrics, fmt
 
 
@@ -23,7 +23,8 @@ def main(a):
     dev = get_device(a.device)
     d = np.load(a.data); n_axes = int(d['tr_X'].shape[2])
     fall_subj = np.unique(d['tr_subj'][d['tr_y'] == 1])
-    roles = fold_roles(make_folds(np.concatenate([d['tr_subj'], d['te_subj']]), 5, a.split_seed, fall_subj), a.fold)
+    subjects = np.unique(np.concatenate([d['tr_subj'], d['te_subj']]))
+    roles = fold_roles(make_folds(subjects, 5, a.split_seed, fall_subj), a.fold)
     val_subj = roles['teacher'] if a.model == 'student' else roles['student']
     val, test = subset(d, 'te', val_subj), subset(d, 'te', roles['test'])
 
