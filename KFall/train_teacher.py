@@ -4,14 +4,16 @@ import numpy as np, torch
 from torch.utils.data import DataLoader, TensorDataset
 from torch.optim import AdamW
 from models import ViT, FocalLoss
-from .utils import (seed_everything, get_device, cosine_with_warmup, make_folds, fold_roles, subset,
+from utils import (seed_everything, get_device, cosine_with_warmup, make_folds, fold_roles, subset,
                    build_train_set, to_net_input, predict, evaluate_events, fmt, profile)
 
 
 def main(a):
     seed_everything(a.seed); dev = get_device(a.device)
     d = np.load(a.data)
-    folds = make_folds(np.concatenate([d['tr_subj'], d['te_subj']]), 5, a.split_seed)
+    n_axes = int(d['tr_X'].shape[2])                      # 9 for KFall, 6 for SisFall (acc+gyro)
+    fall_subj = np.unique(d['tr_subj'][d['tr_y'] == 1])
+    folds = make_folds(np.concatenate([d['tr_subj'], d['te_subj']]), 5, a.split_seed, fall_subj)
     roles = fold_roles(folds, a.fold)
     print(f'fold {a.fold}: {roles}')
     tr, te = subset(d, 'tr', roles['teacher']), subset(d, 'te', roles['test'])
@@ -30,11 +32,13 @@ def main(a):
 
     loader = DataLoader(TensorDataset(torch.from_numpy(Xtr), torch.from_numpy(ytr)),
                         batch_size=a.bs, shuffle=True, drop_last=True)
-    model = ViT().to(dev)
-    print('teacher:', profile(model, dev))
-    opt = AdamW(model.parameters(), lr=a.lr)
-    sched = cosine_with_warmup(opt, 10, a.epochs)
-    crit = FocalLoss().to(dev)
+    arch = dict(patch_len=a.patch_len, dim=a.dim, depth=a.depth, heads=a.heads, mlp_dim=a.mlp_dim,
+                dropout=a.dropout, emb_dropout=a.emb_dropout)
+    model = ViT(n_axes=n_axes, **arch).to(dev)
+    print('teacher:', profile(model, dev, n_axes))
+    opt = AdamW(model.parameters(), lr=a.lr, weight_decay=a.wd)
+    sched = cosine_with_warmup(opt, a.warmup, a.epochs)
+    crit = FocalLoss(alpha=(1 - a.focal_alpha_fall, a.focal_alpha_fall), gamma=a.focal_gamma).to(dev)
 
     for ep in range(a.epochs):
         model.train(); t0 = time.time(); losses = []
@@ -51,7 +55,7 @@ def main(a):
             msg += ' | test ' + fmt(evaluate_events(predict(model, Xte, dev), te))
         print(msg)
 
-    torch.save({'model': model.state_dict(), 'fold': a.fold, 'roles': roles, 'args': vars(a),
+    torch.save({'model': model.state_dict(), 'fold': a.fold, 'roles': roles, 'n_axes': n_axes, 'arch': arch, 'args': vars(a),
                 'mean': None if mean is None else torch.from_numpy(mean),
                 'std': None if std is None else torch.from_numpy(std)}, a.out)
     print('saved', a.out)
@@ -71,4 +75,16 @@ if __name__ == '__main__':
     p.add_argument('--device', default=None)
     p.add_argument('--normalize', action='store_true')
     p.add_argument('--mag_no_shrink', action='store_true')
+    g = p.add_argument_group('tunable hyperparameters (defaults = paper / previous runs)')
+    g.add_argument('--wd', type=float, default=0.01, help='AdamW weight decay')
+    g.add_argument('--warmup', type=int, default=10, help='LR warmup epochs')
+    g.add_argument('--dropout', type=float, default=0.2, help='ViT dropout')
+    g.add_argument('--emb_dropout', type=float, default=0.2, help='ViT embedding dropout')
+    g.add_argument('--patch_len', type=int, default=10, help='frames per patch (must divide 50)')
+    g.add_argument('--dim', type=int, default=64, help='ViT hidden size')
+    g.add_argument('--depth', type=int, default=3, help='ViT layers')
+    g.add_argument('--heads', type=int, default=3, help='ViT attention heads')
+    g.add_argument('--mlp_dim', type=int, default=256, help='ViT MLP size')
+    g.add_argument('--focal_alpha_fall', type=float, default=0.75, help='focal weight of the fall class (ADL gets 1 - this)')
+    g.add_argument('--focal_gamma', type=float, default=2.0)
     main(p.parse_args())
