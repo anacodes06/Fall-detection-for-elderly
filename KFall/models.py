@@ -94,18 +94,42 @@ class CNN1D(nn.Module):
 
 
 # ----------------------------------------------------------------------------- focal loss
+
 class FocalLoss(nn.Module):
-    """FL = -alpha_t * (1 - p_t)^gamma * log(p_t); alpha = per-class weight [ADL, fall]."""
+    """Focal loss with per-class weights."""
 
     def __init__(self, alpha=(0.25, 0.75), gamma=2.0):
         super().__init__()
-        self.register_buffer('alpha', torch.tensor(alpha, dtype=torch.float32))
+        self.register_buffer(
+            'alpha',
+            torch.tensor(alpha, dtype=torch.float32)
+        )
         self.gamma = gamma
+        # In __init__
+        self.alpha_adl = float(alpha[0])
+        self.alpha_fall = float(alpha[1])
 
     def forward(self, logits, target):
-        logp = F.log_softmax(logits, dim=1).gather(1, target.view(-1, 1)).squeeze(1)
+        target = target.long()
+
+        logp_all = F.log_softmax(logits, dim=1)
+
+        logp = logp_all.gather(
+            1, target.unsqueeze(1)
+        ).squeeze(1)
+
         p = logp.exp()
-        return (-self.alpha[target] * (1 - p) ** self.gamma * logp).mean()   # alpha NOT overwritten
+
+        # Avoid alpha[target] indexing on XPU
+        alpha_t = (
+            (target == 0).float() * self.alpha[0]
+            + (target == 1).float() * self.alpha[1]
+        )
+
+        loss = -alpha_t * (1 - p).pow(self.gamma) * logp
+
+        return loss.mean()
+
 
 
 def count_params(m):

@@ -13,9 +13,23 @@ def seed_everything(seed=113):
     torch.backends.cudnn.deterministic = True
 
 
+
 def get_device(arg=None):
-    # (repo bug: `torch.cuda.is_available` without () is always truthy -> crashes on CPU)
-    return torch.device(arg or ('cuda' if torch.cuda.is_available() else 'cpu'))
+    if arg is not None:
+        device = torch.device(arg)
+
+        if device.type == "xpu" and not torch.xpu.is_available():
+            raise RuntimeError("Intel XPU is unavailable")
+
+        return device
+
+    if hasattr(torch, "xpu") and torch.xpu.is_available():
+        return torch.device("xpu")
+
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+
+    return torch.device("cpu")
 
 
 def cosine_with_warmup(optimizer, warmup, total, num_cycles=0.5):

@@ -10,6 +10,10 @@ from utils_6 import (seed_everything, get_device, cosine_with_warmup, make_folds
 
 def main(a):
     seed_everything(a.seed); dev = get_device(a.device)
+    print("Training device:", dev)
+
+    if dev.type == "xpu":
+        print("GPU:", torch.xpu.get_device_name(0))
     d = np.load(a.data)
     n_axes = int(d['tr_X'].shape[2])                      # 9 for KFall, 6 for SisFall (acc+gyro)
     fall_subj = np.unique(d['tr_subj'][d['tr_y'] == 1])
@@ -70,13 +74,13 @@ if __name__ == '__main__':
     p.add_argument('--bs', type=int, default=64)
     p.add_argument('--lr', type=float, default=1e-3)
     p.add_argument('--eval_every', type=int, default=5)
-    p.add_argument('--seed', type=int, default=52)
+    p.add_argument('--seed', type=int, default=113)
     p.add_argument('--split_seed', type=int, default=0)
     p.add_argument('--device', default=None)
     p.add_argument('--normalize', action='store_true')
     p.add_argument('--mag_no_shrink', action='store_true')
     g = p.add_argument_group('tunable hyperparameters (defaults = paper / previous runs)')
-    g.add_argument('--wd', type=float, default=0.003, help='AdamW weight decay')
+    g.add_argument('--wd', type=float, default=0.001, help='AdamW weight decay')
     g.add_argument('--warmup', type=int, default=10, help='LR warmup epochs')
     g.add_argument('--dropout', type=float, default=0.2, help='ViT dropout')
     g.add_argument('--emb_dropout', type=float, default=0.2, help='ViT embedding dropout')
