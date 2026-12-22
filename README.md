@@ -38,7 +38,7 @@ absolute numbers on that dataset.
 | `models.py`, `utils_6.py`, `thresholds.py` | ViT teacher, CNN student, losses, augmentation, event-level metrics |
 | `train_teacher_6ch.py`, `train_student_6ch.py` | Training (all hyperparameters are command-line flags) |
 | `select_threshold.py`, `extract_fold_test_6ch.py` | Threshold selection and evaluation |
-| `check_axes.py` | Checks that your IMU axes match the training frame |
+| `remap_check.py` | Checks that your IMU axes match the training frame |
 | `export_student.py`, `student_infer.c/.h`, `test_student.c` | Export the student to plain C and verify it on a PC |
 | `eval_main.c`, `eval_trials_on_device.py` | ESP32-S3 firmware and an on-device evaluation client |
 
