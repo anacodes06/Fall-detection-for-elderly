@@ -77,4 +77,4 @@ code. Datasets: KFall (Yu, Jang, Xiong, 2021) and SisFall (Sucerquia, Lopez, Var
 Hinton, Vinyals and Dean (2015).
 
 ## Licence
-Add a licence after checking the licence of the original PreFallKD repository.
+Code written for this project is released under the MIT licence (see LICENSE). It builds on the paper by Chi et al.; datasets are not included and remain under their own terms.
