@@ -40,7 +40,7 @@ absolute numbers on that dataset.
 | `select_threshold.py`, `extract_fold_test_6ch.py` | Threshold selection and evaluation |
 | `check_axes.py` | Checks that your IMU axes match the training frame |
 | `export_student.py`, `student_infer.c/.h`, `test_student.c` | Export the student to plain C and verify it on a PC |
-| `fall_main.c`, `eval_trials_on_device.py` | ESP32-S3 firmware and an on-device evaluation client |
+| `eval_main.c`, `eval_trials_on_device.py` | ESP32-S3 firmware and an on-device evaluation client |
 
 ## Quick start
 ```bash
