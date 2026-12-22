@@ -35,9 +35,9 @@ absolute numbers on that dataset.
 | File | Purpose |
 |---|---|
 | `data_prep.py`, `sisfall_adapter.py`, `own_data_adapter.py` | Build windows from KFall, SisFall, or your own recordings |
-| `models.py`, `utils.py`, `thresholds.py` | ViT teacher, CNN student, losses, augmentation, event-level metrics |
-| `train_teacher.py`, `train_student.py` | Training (all hyperparameters are command-line flags) |
-| `select_threshold.py`, `test_on_sisfall.py`, `extract_fold_test.py` | Threshold selection and evaluation |
+| `models.py`, `utils_6.py`, `thresholds.py` | ViT teacher, CNN student, losses, augmentation, event-level metrics |
+| `train_teacher_6ch.py`, `train_student_6ch.py` | Training (all hyperparameters are command-line flags) |
+| `select_threshold.py`, `extract_fold_test_6ch.py` | Threshold selection and evaluation |
 | `check_axes.py` | Checks that your IMU axes match the training frame |
 | `export_student.py`, `student_infer.c/.h`, `test_student.c` | Export the student to plain C and verify it on a PC |
 | `fall_main.c`, `eval_trials_on_device.py` | ESP32-S3 firmware and an on-device evaluation client |
@@ -47,8 +47,8 @@ absolute numbers on that dataset.
 pip install -r requirements.txt
 
 python data_prep.py --kfall_root <KFall folder> --out kfall_windows.npz --channels 6 --include_elder
-python train_teacher.py --data kfall_windows.npz --fold 0 --out teacher_fold0.pt
-python train_student.py --data kfall_windows.npz --fold 0 --teacher teacher_fold0.pt --out student_fold0.pt
+python train_teacher_6ch.py --data kfall_windows.npz --fold 0 --out teacher_fold0.pt
+python train_student_6ch.py --data kfall_windows.npz --fold 0 --teacher teacher_fold0.pt --out student_fold0.pt
 python select_threshold.py --data kfall_windows.npz --fold 0 --model student --ckpt student_fold0.pt --norm_from teacher_fold0.pt
 
 # export to C and check it against the PyTorch model
