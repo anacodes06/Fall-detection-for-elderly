@@ -37,58 +37,76 @@ def main(a):
 
 
     ck = torch.load(a.ckpt, map_location='cpu')
-    
+
     # Extract state dictionary
     if 'model' in ck:
         sd = ck['model']
     else:
         sd = ck
-    
+
     sd = dict(sd)
-    
+
     if a.model == 'student':
+
+    # Recover architecture from checkpoint
+        sd = dict(ck['model'])
     
-        # Student is CNN1D. No cls_token or ViT parameters.
-        model = CNN1D(in_ch=n_axes).to(dev)
+        filters = sd['conv1.0.weight'].shape[0]
+        hidden = sd['fc.0.weight'].shape[0]
+        in_ch = sd['conv1.0.weight'].shape[1]
+        kernel_size = sd['conv1.0.weight'].shape[2]
     
+        print("\nDetected Student Architecture:")
+        print("Input channels:", in_ch)
+        print("Filters:", filters)
+        print("Hidden:", hidden)
+        print("Kernel size:", kernel_size)
+    
+        model = CNN1D(
+            in_ch=in_ch,
+            dim=filters,
+            hidden=hidden,
+            k=kernel_size
+        ).to(dev)
+
     else:
-    
+
         # Teacher is ViT. Reconstruct its architecture.
         patch_axes = 3
         win_len = int(d['tr_X'].shape[1])
-    
+
         if 'cls_token' not in sd:
             raise ValueError(
                 "Expected a ViT checkpoint, but cls_token is missing. "
                 "Check --model and --ckpt."
             )
-    
+
         dim = sd['cls_token'].shape[-1]
         patch_input_dim = sd['to_patch.1.weight'].shape[1]
         patch_len = patch_input_dim // patch_axes
-    
+
         actual_patches = sd['pos_embedding'].shape[1] - 1
         expected_patches = (
             (n_axes // patch_axes) * (win_len // patch_len)
         )
-    
+
         if actual_patches != expected_patches:
             raise ValueError("ViT patch configuration mismatch.")
-    
+
         layer_indices = [
             int(k.split('.')[1])
             for k in sd
             if k.startswith('layers.')
             and k.split('.')[1].isdigit()
         ]
-    
+
         depth = max(layer_indices) + 1
         mlp_dim = sd['layers.0.1.fn.net.0.weight'].shape[0]
-    
+
         dim_head = 64
         qkv_dim = sd['layers.0.0.fn.to_qkv.weight'].shape[0]
         heads = qkv_dim // (3 * dim_head)
-    
+
         model = ViT(
             n_axes=n_axes,
             win_len=win_len,
@@ -100,14 +118,14 @@ def main(a):
             mlp_dim=mlp_dim,
             dim_head=dim_head
         ).to(dev)
-    
+
     # Strict loading: all model parameters must match.
     model.load_state_dict(sd, strict=True)
-    
+
     print(f"Successfully loaded {a.model} checkpoint.")
     print(f"Device: {dev}")
-    
-    
+
+
     keys = set(model.state_dict().keys())
     for x_, y_ in (
         ('pos', 'pos_embedding'),

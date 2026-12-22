@@ -85,7 +85,7 @@ if __name__ == '__main__':
     p.add_argument('--fold', type=int, default=0, choices=range(5))
     p.add_argument('--out', default='student_fold0.pt')
     p.add_argument('--epochs', type=int, default=100)
-    p.add_argument('--bs', type=int, default=64)
+    p.add_argument('--bs', type=int, default=128)
     p.add_argument('--lr', type=float, default=1e-3)
     p.add_argument('--T', type=float, default=1.0)
     p.add_argument('--eval_every', type=int, default=5)
