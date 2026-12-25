@@ -60,7 +60,7 @@ cd firmware && gcc -O2 -std=c99 -Wall -o test_student test_student.c student_inf
 The model expects the KFall frame: X = wearer's right, Y = up, Z = backward (out of the back), gyroscope in deg/s. KFall's
 accelerometer reports the gravity vector (about -1 g on Y when standing), the opposite sign of a typical MEMS
 accelerometer, so raw data from a board such as the MPU-6050 must be remapped and its accelerometer negated. This was
-inferred from the dataset's sensor figure and the data; verify your own mounting with `check_axes.py` before trusting results.
+inferred from the dataset's sensor figure and the data; verify your own mounting with `remap_check.py` before trusting results.
 
 ## Datasets
 The data is not included. Request KFall from its authors (its terms restrict redistribution) and obtain SisFall from its
@@ -69,7 +69,6 @@ authors' published sources, and follow their licences.
 ## Limitations and next steps
 - One training seed per configuration; seed-to-seed variation has not been measured.
 - On-device timing, power and a calibrated threshold for your own sensor still need measuring.
-- Planned: retrain with recordings from the target sensor, int8 quantization, and IMU-vision fusion that falls back to the IMU when the camera is occluded.
 
 ## Credits
 Based on *PreFallKD: Pre-Impact Fall Detection via CNN-ViT Knowledge Distillation* (Chi et al., ICASSP 2023) and its public
